@@ -503,36 +503,35 @@ def start_display(match: dict) -> str:
 
 
 def _surface_for_match(view: PlayerView, tournament: str) -> Optional[str]:
-    """Surface of the match: exact event row when the player already played it,
-    otherwise the surface of his latest event (tour surfaces come in swings)."""
-    rows = view.rows("recent-results")
-    if not rows:
-        return None
+    """Only use rows for this event. The previous tournament can be on another surface."""
     key = _norm(tournament.split(" - ", 1)[-1].strip()) if tournament else ""
-    surf_i = view.idx("recent-results", "Surface", fallback=2)
-    tour_i = view.idx("recent-results", "Tournament", fallback=1)
-    if key and surf_i is not None and tour_i is not None:
-        for row in rows:
-            if tour_i < len(row) and surf_i < len(row) and _norm(row[tour_i]) == key:
-                return str(row[surf_i]) if row[surf_i] else None
-    if surf_i is not None and len(rows[0]) > surf_i and rows[0][surf_i]:
-        return str(rows[0][surf_i])
-    return None
+    if not key:
+        return None
+    surfaces = set()
+    for row in view.rows("recent-results"):
+        event = view.col("recent-results", row, "Tournament", fallback=1)
+        if event and _norm(event) == key:
+            name = view.col("recent-results", row, "Surface", fallback=2)
+            if name and str(name).strip() != MISSING:
+                surfaces.add(str(name).strip())
+    return next(iter(surfaces)) if len(surfaces) == 1 else None
 
 
 def _h2h_row(view: PlayerView, opponent_name: str) -> Optional[list]:
-    tokens = [t for t in _norm(opponent_name).split() if t and t not in {"de", "van", "von", "del", "la", "le"}]
-    if not tokens:
+    """Avoid assigning a namesake's results to an abbreviated opponent."""
+    def identity(name: str) -> str:
+        name = re.sub(r"\[[A-Z]{3}\]", "", name, flags=re.I)
+        return " ".join(re.findall(r"[^\W_]+", _norm(name)))
+
+    target = identity(opponent_name)
+    if len(target.split()) < 2:
         return None
-    keys = [" ".join(tokens[-2:]), tokens[-1]]
+    matches = []
     for row in view.rows("head-to-heads"):
-        opp = view.col("head-to-heads", row, "Opponent", fallback=1)
-        if not opp:
-            continue
-        text = _norm(re.sub(r"\[[A-Z]{3}\]", "", str(opp)))
-        if any(k in text for k in keys):
-            return row
-    return None
+        opponent = view.col("head-to-heads", row, "Opponent", fallback=1)
+        if opponent and identity(str(opponent)) == target:
+            matches.append(row)
+    return matches[0] if len(matches) == 1 else None
 
 
 def _surface_totals(view: PlayerView, table_id: str) -> Optional[tuple[int, int]]:
@@ -755,7 +754,8 @@ def compute_values(match: dict, stats: dict[str, dict], form_n: int = 10) -> dic
     # ---- D: surface ----
     surface1, err_s1 = _safe_val(lambda: _surface_for_match(v1, match.get("tournament") or ""))
     surface2, err_s2 = _safe_val(lambda: _surface_for_match(v2, match.get("tournament") or ""))
-    surface = surface1 or surface2
+    # Apply the same event surface to both players, or abstain on conflict.
+    surface = (surface1 or surface2) if not (surface1 and surface2 and surface1 != surface2) else None
     err1, err2 = err1 or err_s1, err2 or err_s2
 
     def surface_cells(view: PlayerView, surf: Optional[str]) -> dict:
@@ -787,8 +787,8 @@ def compute_values(match: dict, stats: dict[str, dict], form_n: int = 10) -> dic
             "tpw": g("TPW", fb=21) or MISSING,
         }
 
-    d1, err1 = _safe_dict(lambda: surface_cells(v1, surface1))
-    d2, err2 = _safe_dict(lambda: surface_cells(v2, surface2))
+    d1, err1 = _safe_dict(lambda: surface_cells(v1, surface))
+    d2, err2 = _safe_dict(lambda: surface_cells(v2, surface))
     for key, col_id in (("record", "d.record"), ("set_pct", "d.set_pct"),
                         ("game_pct", "d.game_pct"), ("tb_pct", "d.tb_pct"),
                         ("hold_pct", "d.hold_pct"), ("brk_pct", "d.brk_pct"),
@@ -886,11 +886,10 @@ def compute_values(match: dict, stats: dict[str, dict], form_n: int = 10) -> dic
     h2h, err_h2h = _safe_val(lambda: _h2h_row(v1, match.get("player2") or ""))
     err1 = err1 or err_h2h
     if h2h is None:
-        known = v1.available and v2.available
         for col_id in ("g.record", "g.last", "g.meetings", "g.win_pct", "g.tb",
                        "g.first", "g.dr", "g.s1_won", "g.s2_won",
                        "g.bp_saved", "g.bp_conv"):
-            values[col_id] = "never" if known else MISSING
+            values[col_id] = MISSING
     else:
         g = lambda *names, fb=None: v1.col("head-to-heads", h2h, *names, fallback=fb)
         w = int(_f(g("W", fb=2)) or 0)

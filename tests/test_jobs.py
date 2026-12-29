@@ -314,3 +314,18 @@ def test_app_version_reads_the_version_file():
     from pathlib import Path
     assert version == (Path(__file__).parent.parent / "VERSION") \
         .read_text(encoding="utf-8").strip()
+
+
+def test_stats_refresh_old_profiles_and_keep_fresh_ones(tmp_path, monkeypatch, store):
+    from datetime import datetime, timedelta, timezone
+
+    fetched = []
+    monkeypatch.setattr(jobs_mod.ta, "get_player", _fake_ta(fetched))
+    store.upsert_matches([_match("1")])
+    store.upsert_stats("Novak Djokovic", {"fetched_at": (datetime.now() - timedelta(hours=25)).isoformat()})
+    store.upsert_stats("Iga Swiatek", {"fetched_at": datetime.now(timezone.utc).isoformat()})
+    manager = jobs_mod.JobManager(store, tmp_path / "cache")
+    _run(manager, lambda: manager.start_stats())
+    assert fetched == ["Novak Djokovic"]
+    assert not jobs_mod.ta.stats_fresh({"fetched_at": "bad date"})
+    assert not jobs_mod.ta.stats_fresh({"fetched_at": (datetime.now() + timedelta(days=1)).isoformat()})

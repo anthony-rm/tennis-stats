@@ -590,3 +590,43 @@ def test_clear_cache_players_drops_only_the_named_pages(tmp_path):
     # an unknown / empty scope is a clean no-op
     assert paths.clear_cache_players(tmp_path, ["Nobody Here", ""]) == \
         {"files": 0, "bytes": 0, "failed": 0}
+
+
+def test_h2h_avoids_partial_and_ambiguous_names():
+    view = col.PlayerView({"tables": {"head-to-heads": {
+        "columns": ["M", "Opponent"],
+        "rows": [[8, "Karolina Pliskova [CZE]"], [3, "Kristýna Plíšková [CZE]"]],
+    }}})
+    assert col._h2h_row(view, "Kristyna Pliskova")[0] == 3
+    assert col._h2h_row(view, "Pliskova") is None
+    assert col._h2h_row(view, "Other Pliskova") is None
+    assert col._h2h_row(view, "Other Pliskov") is None
+    view.tables["head-to-heads"]["rows"].append([5, "Kristyna Pliskova"])
+    assert col._h2h_row(view, "Kristyna Pliskova") is None
+
+
+def test_surface_never_compares_two_different_events(stats):
+    import copy
+    players = copy.deepcopy(stats)
+    match = dict(MATCH, tournament="ATP - Test City")
+    for player, event, surface in [(match["player1"], "London", "Grass"),
+                                    (match["player2"], "Test City", "Hard")]:
+        table = players[player]["tables"]["recent-results"]
+        table["rows"] = [["01-Jan-2026", event, surface]]
+    result = col.compute_values(match, players)
+    assert result["surface"] == "Hard"
+    assert result["values"]["d.record"] == col.compute_values(MATCH, stats)["values"]["d.record"]
+    assert col.compute_values(dict(match, tournament="ATP - Other"), players)["surface"] is None
+    players[match["player1"]]["tables"]["recent-results"]["rows"][0][1] = "Test City"
+    conflict = col.compute_values(match, players)
+    assert conflict["surface"] is None
+    assert conflict["values"]["d.record"] == "— | —"
+
+
+def test_markdown_preserves_paired_cells():
+    row = {"match_id": "7", "player1": "A", "player2": "B", "values": {"b.rank": "1 | 2"}}
+    cells = {"7": ["b.rank"]}
+    for fmt in ("md", "md_block"):
+        assert r"1 \| 2" in export_text([row], cells, fmt)
+    for fmt in ("json", "tsv"):
+        assert "1 | 2" in export_text([row], cells, fmt)
