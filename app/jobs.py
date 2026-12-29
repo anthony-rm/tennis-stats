@@ -241,8 +241,8 @@ class JobManager:
                 [m["player1"] for m in matches if m.get("player1")] +
                 [m["player2"] for m in matches if m.get("player2")],
             ))
-        # in every scope: a stored payload is kept — a stored error is retried
-        names = [n for n in scope if n and (n not in present or present[n].get("error"))]
+        # A stored profile can outlive the on-disk cache by several tournaments.
+        names = [n for n in scope if n and not ta.stats_fresh(present.get(n))]
         self._update(kind, status="running", message="fetching player stats",
                      step=0, total=len(names), started_at=_now(),
                      finished_at=None, result=None)

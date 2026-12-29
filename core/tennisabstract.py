@@ -664,6 +664,18 @@ def _cache_file(cache_dir: Path, player_id: str) -> Path:
     return cache_dir / f"{player_id}.json"
 
 
+def stats_fresh(payload: dict, ttl_hours: float = CACHE_TTL_HOURS) -> bool:
+    """Apply the same lifetime to SQLite and disk entries, including legacy dates."""
+    if not isinstance(payload, dict) or payload.get("error"):
+        return False
+    try:
+        fetched = datetime.fromisoformat(payload["fetched_at"])
+        age = datetime.now(fetched.tzinfo) - fetched
+    except (ValueError, KeyError, TypeError):
+        return False
+    return 0 <= age.total_seconds() < ttl_hours * 3600
+
+
 def load_cached(cache_dir: Path, player_id: str, ttl_hours: float = CACHE_TTL_HOURS) -> Optional[dict]:
     """Newest cached payload for player_id within ttl (searches today/yesterday dirs)."""
     path = _cache_file(cache_dir, player_id)
@@ -671,12 +683,9 @@ def load_cached(cache_dir: Path, player_id: str, ttl_hours: float = CACHE_TTL_HO
         return None
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        fetched = datetime.fromisoformat(payload["fetched_at"])
-    except (ValueError, KeyError, OSError):
+    except (ValueError, OSError):
         return None
-    if (datetime.now() - fetched).total_seconds() > ttl_hours * 3600:
-        return None
-    return payload
+    return payload if stats_fresh(payload, ttl_hours) else None
 
 
 def save_cached(cache_dir: Path, payload: dict) -> Path:
@@ -757,8 +766,7 @@ def load_cached_by_name(cache_dir: Path, name: str, ttl_hours: float = CACHE_TTL
                 payload = json.loads(path.read_text(encoding="utf-8"))
             except (ValueError, OSError):
                 continue
-            if payload.get("player_name", "").casefold() == name.casefold():
-                fetched = datetime.fromisoformat(payload.get("fetched_at", "2000-01-01"))
-                if (datetime.now() - fetched).total_seconds() <= ttl_hours * 3600:
-                    return payload
+            if (stats_fresh(payload, ttl_hours)
+                    and str(payload.get("player_name")).casefold() == name.casefold()):
+                return payload
     return None

@@ -184,11 +184,14 @@ class Store:
             )
 
     def get_stats(self) -> dict[str, dict]:
-        cur = self._conn.execute("SELECT player_key, payload_json FROM stats")
+        cur = self._conn.execute("SELECT player_key, fetched_at, payload_json FROM stats")
         out: dict[str, dict] = {}
         for r in cur.fetchall():
             try:
-                out[r["player_key"]] = json.loads(r["payload_json"])
+                payload = json.loads(r["payload_json"])
+                if isinstance(payload, dict):
+                    payload.setdefault("fetched_at", r["fetched_at"])
+                    out[r["player_key"]] = payload
             except (ValueError, TypeError):
                 continue
         return out

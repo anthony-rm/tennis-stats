@@ -44,6 +44,10 @@ def _clean(text: str) -> str:
     return " ".join(str(text).replace("\t", " ").splitlines()).strip()
 
 
+def _md_cell(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("|", r"\|")
+
+
 def _selected_columns(cells: dict) -> list[str]:
     wanted = {col for cols in cells.values() for col in cols}
     return [c for c in COLUMN_ORDER if c in wanted]
@@ -135,7 +139,7 @@ def export_text(rows: Iterable[dict], cells: dict, fmt: str = "llm") -> str:
             for col in chosen:
                 label = COLUMNS[col].label if col in COLUMNS else col
                 value = _clean((r.get("values") or {}).get(col, ""))
-                blocks.append(f"| {label} | {value} |")
+                blocks.append(f"| {_md_cell(label)} | {_md_cell(value)} |")
             blocks.append("")
         return "\n".join(blocks).rstrip() + "\n"
 
@@ -151,10 +155,10 @@ def export_text(rows: Iterable[dict], cells: dict, fmt: str = "llm") -> str:
 
     if fmt == "md":
         lines = [
-            "| " + " | ".join(header) + " |",
+            "| " + " | ".join(map(_md_cell, header)) + " |",
             "|" + "|".join(["---"] * len(header)) + "|",
         ]
-        lines += ["| " + " | ".join(row) + " |" for row in body]
+        lines += ["| " + " | ".join(map(_md_cell, row)) + " |" for row in body]
         return "\n".join(lines) + "\n"
 
     # tsv
