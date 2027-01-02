@@ -232,7 +232,7 @@ class JobManager:
         if names is not None:
             # explicit scope (the dashboard's selected lines): those players
             # only — an EMPTY list means "nobody", never "the whole list";
-            # the missing/error rule below still decides who is fetched
+            # the freshness rule below still decides who is fetched
             scope = list(dict.fromkeys(str(n) for n in names))
         else:
             # default scope: every player of the list
