@@ -502,15 +502,28 @@ def start_display(match: dict) -> str:
     return moment.astimezone().strftime("%H:%M")
 
 
+def _event_tokens(text: str) -> tuple[str, ...]:
+    return tuple(re.findall(r"[^\W_]+", _norm(text)))
+
+
+def _same_event(wanted: tuple[str, ...], event: tuple[str, ...]) -> bool:
+    """Same event even when one source adds words: Cincinnati vs Cincinnati Masters."""
+    short, long = (wanted, event) if len(wanted) <= len(event) else (event, wanted)
+    if not short:
+        return False
+    return any(long[i:i + len(short)] == short
+               for i in range(len(long) - len(short) + 1))
+
+
 def _surface_for_match(view: PlayerView, tournament: str) -> Optional[str]:
     """Only use rows for this event. The previous tournament can be on another surface."""
-    key = _norm(tournament.split(" - ", 1)[-1].strip()) if tournament else ""
+    key = _event_tokens(tournament.split(" - ", 1)[-1].strip()) if tournament else ()
     if not key:
         return None
     surfaces = set()
     for row in view.rows("recent-results"):
         event = view.col("recent-results", row, "Tournament", fallback=1)
-        if event and _norm(event) == key:
+        if event and _same_event(key, _event_tokens(str(event))):
             name = view.col("recent-results", row, "Surface", fallback=2)
             if name and str(name).strip() != MISSING:
                 surfaces.add(str(name).strip())
@@ -518,20 +531,31 @@ def _surface_for_match(view: PlayerView, tournament: str) -> Optional[str]:
 
 
 def _h2h_row(view: PlayerView, opponent_name: str) -> Optional[list]:
-    """Avoid assigning a namesake's results to an abbreviated opponent."""
-    def identity(name: str) -> str:
+    """Full identity first; an initial may stand for the first name only when
+    exactly one row is compatible, so a namesake never wins."""
+    def identity(name: str) -> list[str]:
         name = re.sub(r"\[[A-Z]{3}\]", "", name, flags=re.I)
-        return " ".join(re.findall(r"[^\W_]+", _norm(name)))
+        return re.findall(r"[^\W_]+", _norm(name))
+
+    def compatible(wanted: list[str], candidate: list[str]) -> bool:
+        if not wanted or len(wanted) != len(candidate) or wanted[-1] != candidate[-1]:
+            return False
+        return all(w == c or (len(w) == 1 and c.startswith(w))
+                   for w, c in zip(wanted[:-1], candidate[:-1]))
 
     target = identity(opponent_name)
-    if len(target.split()) < 2:
+    if len(target) < 2:
         return None
-    matches = []
+    rows = []
     for row in view.rows("head-to-heads"):
         opponent = view.col("head-to-heads", row, "Opponent", fallback=1)
-        if opponent and identity(str(opponent)) == target:
-            matches.append(row)
-    return matches[0] if len(matches) == 1 else None
+        if opponent:
+            rows.append((identity(str(opponent)), row))
+    exact = [row for names, row in rows if names == target]
+    if exact:
+        return exact[0] if len(exact) == 1 else None
+    loose = [row for names, row in rows if compatible(target, names)]
+    return loose[0] if len(loose) == 1 else None
 
 
 def _surface_totals(view: PlayerView, table_id: str) -> Optional[tuple[int, int]]:

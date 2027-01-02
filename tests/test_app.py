@@ -630,3 +630,23 @@ def test_markdown_preserves_paired_cells():
         assert r"1 \| 2" in export_text([row], cells, fmt)
     for fmt in ("json", "tsv"):
         assert "1 | 2" in export_text([row], cells, fmt)
+
+
+def test_surface_matches_event_names_that_add_words():
+    view = col.PlayerView(DJOKOVIC)
+    assert col._surface_for_match(view, "ATP - Cincinnati") == "Hard"       # TA: Cincinnati Masters
+    assert col._surface_for_match(view, "ATP - Indian Wells") == "Hard"    # TA: Indian Wells Masters
+    assert col._surface_for_match(view, "ATP - Roland Garros") == "Clay"
+    assert col._surface_for_match(view, "ATP - Rome") == "Clay"            # TA: Rome Masters
+    assert col._surface_for_match(view, "ATP - Lyon") is None
+
+
+def test_h2h_accepts_an_unambiguous_initial_only():
+    view = col.PlayerView({"tables": {"head-to-heads": {
+        "columns": ["M", "Opponent"],
+        "rows": [[8, "Karolina Pliskova [CZE]"], [3, "Kristyna Pliskova [CZE]"],
+                 [1, "Andrey Rublev [RUS]"]],
+    }}})
+    assert col._h2h_row(view, "A. Rublev")[0] == 1
+    assert col._h2h_row(view, "K. Pliskova") is None        # two namesakes fit
+    assert col._h2h_row(view, "D. Rublev") is None          # initial disagrees

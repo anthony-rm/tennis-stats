@@ -110,8 +110,8 @@ with live progress via SSE):
 * **Fetch odds** — the selected lines that have no odds yet (live matches
   skipped); **↻ Refresh odds** re-fetches the odds of the selected lines,
   *including the ones already shown*, because the odds move during the day;
-* **Fetch stats** — the players of the selected lines still missing Tennis
-  Abstract data (already stored players are skipped, stored fetch errors are
+* **Fetch stats** — the players of the selected lines missing Tennis Abstract
+  data or stored more than 24 h ago (fetch errors and unresolved names are
   retried; three consecutive network failures stop the pass with an error +
   "check your Internet connection" instead of recording every remaining
   player as absent);
@@ -298,8 +298,10 @@ tests verify it parses (`node --check`) and is up to date.
 * Group C averages over the last **N** matches (toolbar selector, default 10);
   `c.bps` is summed (`19/27`), `c.last_*` is the latest match.
 * Group D uses the **inferred match surface**: the exact event row when the
-  player already played this event (e.g. Shanghai → Hard), otherwise the
-  surface of his latest event.
+  player already played this event (e.g. Shanghai → Hard), also when one
+  source adds words (Cincinnati → Cincinnati Masters). The surface of another
+  event is never borrowed, so with no matching row group D stays `—`; the same
+  surface is applied to both players, and a disagreement leaves it `—`.
 * Group F ratios/speeds are means over the table rows (mph for speeds); every
   mean over a Tennis Abstract log table **skips the trailing `Career (N
   matches)` total row** (it would otherwise drown out the per-match values).
@@ -316,8 +318,9 @@ tests verify it parses (`node --check`) and is up to date.
   (tick its box / click the cell; hover the summary to peek at the full list),
   while the copy formats flatten them. Only the exactly titled sections count
   (never `1er set - …` or `Nombre de jeux de <player>` variants).
-* Group G (H2H) values come from **P1's** head-to-head table; `never` = both
-  players are known and have not met.
+* Group G (H2H) values come from **P1's** head-to-head table; `—` = no row
+  matched the opponent (never met, or a namesake / abbreviated name left the
+  match ambiguous).
 * Tennis Abstract gaps are flagged in the row (`TA?` badge) — unresolved ids,
   players not fetched yet and stored fetch failures — instead of silently
   showing empty data.
@@ -363,7 +366,7 @@ browser (`localStorage`), the LLM format is the initial default.
 | GET | `/api/matches?form_n=10` | rows + computed values + stats status + row_errors map (`form_n` defaults to 10) |
 | POST | `/api/scan` | start list scan `{stop_at_night_gap=false, include_live}` |
 | POST | `/api/odds` | start odds pass `{match_ids?, force?}` — `match_ids` scopes it (verbatim; `[]` = nothing) and is what the dashboard sends for its selected lines; default: all missing odds, live skipped, `force=true` re-fetches even stored odds |
-| POST | `/api/stats` | start stats fetch `{names?}` — `names` scopes it (`[]` = nothing) and is what the dashboard sends for the players of its selected lines; inside that scope the same rule applies: default = all players **missing** stats, stored errors retried |
+| POST | `/api/stats` | start stats fetch `{names?}` — `names` scopes it (`[]` = nothing) and is what the dashboard sends for the players of its selected lines; inside that scope the same rule applies: default = all players **missing** stats or stored more than 24 h ago, fetch errors retried |
 | GET | `/api/jobs` | job states (polling fallback) |
 | GET | `/api/scan/stream` | SSE events: job progress + `{"type":"data"}` per stored row (live grid) |
 | GET/POST | `/api/selections` | load/save the cell selection |
